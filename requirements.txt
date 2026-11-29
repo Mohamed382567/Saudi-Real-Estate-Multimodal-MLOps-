@@ -1,0 +1,40 @@
+# Core ML / DL Stack (Python 3.11 compatible)
+numpy==2.2.6
+pandas==2.3.3
+scipy==1.17.1
+scikit-learn==1.6.1
+lightgbm==4.7.0
+joblib==1.6.0
+tensorflow==2.20.0
+keras==3.15.1
+ml_dtypes==0.5.1
+torch==2.15.0
+transformers==4.51.3
+tokenizers==0.21.4
+huggingface-hub==0.36.2
+regex==2024.11.6
+Pillow==13.0.0
+ImageHash==4.3.2
+
+# Serving, UI & Monitoring
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.34
+gradio==6.32.0
+streamlit==1.67.0
+plotly==7.1.0
+openpyxl==3.1.5
+
+# Cloud MLOps, Database & LLM Advisor / Copilot
+pymongo==4.20.1
+dnspython==2.9.2
+dagshub==0.7.3
+mlflow==3.18.0
+google-genai==3.6.1
+python-dotenv==1.2.4
+PyYAML==6.0.4
+requests==2.34.2
+
+# Testing
+pytest==9.2.0
+httpx==0.28.1

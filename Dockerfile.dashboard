@@ -1,0 +1,37 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=8501
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --upgrade pip && pip install --no-cache-dir \
+    pymongo==4.20.1 \
+    dnspython==2.9.2 \
+    dagshub==0.7.3 \
+    mlflow==3.18.0 \
+    streamlit==1.67.0 \
+    plotly==7.1.0 \
+    pandas==2.3.3 \
+    numpy==2.2.6 \
+    python-dotenv==1.2.4 \
+    PyYAML==6.0.4
+
+COPY configs/ ./configs/
+COPY src/config_loader.py ./src/config_loader.py
+COPY src/__init__.py ./src/__init__.py
+COPY monitoring/ ./monitoring/
+
+EXPOSE 8501
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD curl -f http://localhost:${PORT}/_stcore/health || exit 1
+
+CMD ["sh", "-c", "streamlit run monitoring/dashboard.py --server.headless=true --server.address=0.0.0.0 --server.port=${PORT:-8501}"]

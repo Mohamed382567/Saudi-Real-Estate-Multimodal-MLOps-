@@ -1,0 +1,60 @@
+name: Weekly Multimodal Ingestion & Continuous Retraining
+
+on:
+  schedule:
+    # Gentle weekly run (~4 times/month, Sundays/every 7 days at 03:00 UTC)
+    - cron: "0 3 */7 * *"
+  workflow_dispatch:
+    inputs:
+      force_retrain:
+        description: "Force 5-fold retraining even if < 300 untrained listings accumulated"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  ingest-and-retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TF_CPP_MIN_LOG_LEVEL: "2"
+      GRADIO_ANALYTICS_ENABLED: "False"
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      DAGSHUB_USERNAME: ${{ secrets.DAGSHUB_USERNAME }}
+      DAGSHUB_USER_OWNER: ${{ secrets.DAGSHUB_USERNAME }}
+      DAGSHUB_REPO_NAME: "Saudi-Real-Estate-Multimodal-MLOps"
+      DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+      DAGSHUB_USER_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      RAPIDAPI_KEY_1: ${{ secrets.RAPIDAPI_KEY_1 }}
+      RAPIDAPI_KEY_2: ${{ secrets.RAPIDAPI_KEY_2 }}
+      RAPIDAPI_KEY_3: ${{ secrets.RAPIDAPI_KEY_3 }}
+      RAPIDAPI_KEY_4: ${{ secrets.RAPIDAPI_KEY_4 }}
+      RAPIDAPI_KEY_5: ${{ secrets.RAPIDAPI_KEY_5 }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Gentle Wasalt multimodal ingestion (~40-60 listings)
+        run: |
+          python -m src.ingestion.scraper --max-pages 2 --max-listings 60 --delay 1.5
+
+      - name: Continuous 5-fold retraining with Quality Gate (300 cumulative threshold)
+        run: |
+          if [ "${{ inputs.force_retrain }}" = "true" ]; then
+            python -m src.training.retrain --force
+          else
+            python -m src.training.retrain
+          fi

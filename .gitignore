@@ -1,0 +1,36 @@
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Reference artifacts, model caches & large binaries
+reference_artifacts/
+artifacts/
+.model_cache/
+*.pkl
+*.npz
+*.h5
+*.keras
+*.joblib
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# MLflow / DagsHub local tracking
+.mlruns/
+mlruns/
+mlartifacts/
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

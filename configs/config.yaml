@@ -1,0 +1,164 @@
+project:
+  name: "Saudi-Real-Estate-Multimodal-MLOps"
+  baseline_version: "1.0"
+  random_state: 42
+
+features:
+  id_column: "property_id"
+  target_column: "price"
+  log_target_column: "log_price"
+  numeric_columns:
+    - "built_up_area"
+    - "bedrooms"
+    - "property_age"
+    - "lat"
+    - "lng"
+  categorical_columns:
+    - "category"
+    - "city"
+    - "district"
+  auxiliary_columns:
+    - "is_rega_licensed"
+    - "image_paths"
+    - "price_per_sqm"
+    - "image_count"
+  dropped_raw_columns:
+    - "plot_area"
+    - "street_width"
+    - "amenities_text"
+    - "amenities_count"
+    - "title"
+    - "zone"
+    - "num_images"
+    - "property_sub_type"
+    - "full_text"
+    - "bathrooms"
+
+data_cleaning:
+  allowed_categories:
+    - "apartment"
+    - "floor"
+  min_price_sar: 50000
+  raw_min_built_up_area_sqm: 25.0
+  raw_max_built_up_area_sqm: 2500.0
+  apartment_corrupted_area_threshold_sqm: 500.0
+  apartment_area_fallback_sqm: 140.0
+  final_max_built_up_area_sqm: 800.0
+  bedrooms_imputation: "category_median_then_global_median"
+
+ingestion:
+  rapidapi_host: "wasalt-saudi-data.p.rapidapi.com"
+  search_endpoint: "/search-properties"
+  property_card_endpoint: "/property-map-card"
+  property_for: "sale"
+  allowed_subtypes:
+    - "شقة"
+    - "فيلا"
+    - "دور"
+  max_images_per_listing: 8
+  scraper_max_gallery_images: 20
+  min_image_bytes: 5000
+  request_timeout_sec: 12
+  image_timeout_sec: 8
+  page_sleep_sec: 0.8
+  image_audit:
+    enable_clip_audit: true
+    exclude_classification_names:
+      - "Others"
+    clip_model: "openai/clip-vit-base-patch32"
+    clip_valid_threshold: 0.48
+    ingestion_clip_threshold: 0.54
+    inference_clip_threshold: 0.48
+    deduplication_methods:
+      - "md5"
+      - "dhash_64bit"
+
+vision:
+  backbone: "EfficientNetB0"
+  weights: "imagenet"
+  include_top: false
+  pooling: "avg"
+  input_size: [224, 224]
+  embedding_dim: 1280
+  max_images_per_listing: 8
+  aggregation: "mean"
+  enable_clip_audit: true
+  ingestion_clip_threshold: 0.54
+  inference_clip_threshold: 0.48
+
+preprocessing:
+  numeric_scaler:
+    name: "RobustScaler"
+    quantile_range: [25.0, 75.0]
+    with_centering: true
+    with_scaling: true
+  categorical_encoder:
+    name: "OneHotEncoder"
+    sparse_output: false
+    handle_unknown: "ignore"
+
+modeling:
+  n_folds: 5
+  stratify_price_bins: 5
+  inner_val_size: 0.12
+  target_transform: "log1p"
+  blend_weights:
+    lgbm: 0.5
+    multimodal_nn: 0.5
+  confidence_margin_pct: 0.0921
+  lightgbm:
+    objective: "huber"
+    alpha: 0.5
+    n_estimators: 350
+    learning_rate: 0.03
+    num_leaves: 15
+    subsample: 0.8
+    colsample_bytree: 0.8
+    random_state: 42
+    verbose: -1
+  multimodal_nn:
+    tabular_branch_units: [64, 32]
+    vision_branch_units: [64, 32]
+    fusion_units: 32
+    branch_dropout: 0.3
+    fusion_dropout: 0.2
+    l2_regularization: 0.001
+    optimizer: "adam"
+    learning_rate: 0.001
+    loss: "huber"
+    huber_delta: 0.5
+    epochs: 140
+    batch_size: 32
+    reduce_lr_factor: 0.5
+    reduce_lr_patience: 6
+    min_lr: 0.00001
+    early_stopping_patience: 15
+    early_stopping_start_from_epoch: 25
+
+retraining:
+  retrain_new_listings_threshold: 300
+  use_fixed_hyperparameters: true
+  quality_gate:
+    min_oof_r2: 0.63
+    max_oof_mdape: 10.5
+
+mongodb:
+  database_name: "saudi_real_estate_db"
+  listings_collection: "listings"
+  logs_collection: "prediction_logs"
+
+mlflow:
+  experiment_name: "saudi-real-estate-multimodal-valuation"
+  registered_model_name: "saudi-real-estate-hybrid-model"
+  baseline_version_label: "1.0"
+  artifact_path: "hybrid_model_bundle"
+  baseline_metrics:
+    oof_r2: 0.6551
+    oof_mdape: 9.21
+    oof_mae_sar: 122904.0
+    oof_mape: 13.42
+
+paths:
+  extracted_features_dir: "reference_artifacts/extracted_features"
+  vision_features_file: "efficientnet_vision_features.npz"
+  hybrid_model_bundle_dir: "reference_artifacts/hybrid_model_bundle"
