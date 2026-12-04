@@ -97,11 +97,11 @@ jobs:
           push: true
           tags: ${{ secrets.DOCKER_USERNAME }}/saudi-real-estate-app:latest
 
-      - name: Build and push Monitoring Dashboard image (Dockerfile.monitoring)
+      - name: Build and push Monitoring Dashboard image (Dockerfile.dashboard)
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile.monitoring
+          file: ./Dockerfile.dashboard
           push: true
           tags: ${{ secrets.DOCKER_USERNAME }}/saudi-real-estate-monitoring:latest
 
