@@ -12,4 +12,10 @@ def _zerogpu_warmup():
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "7860"))
-    uvicorn.run("api.serve_all:app", host="0.0.0.0", port=port)
+    uvicorn.run(
+        "api.serve_all:app",
+        host="0.0.0.0",
+        port=port,
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )
