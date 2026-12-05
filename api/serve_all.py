@@ -18,15 +18,6 @@ import gradio as gr
 from api.main import app as fastapi_app
 from ui.app import build_interface
 
-root_app = FastAPI()
-root_app.mount("/api", fastapi_app)
-
-
-@root_app.get("/health")
-def root_health():
-    from api.main import health_check
-    return health_check()
-
 gradio_demo = build_interface()
 app = gr.mount_gradio_app(
     fastapi_app,
