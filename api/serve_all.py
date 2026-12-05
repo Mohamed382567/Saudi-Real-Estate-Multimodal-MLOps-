@@ -13,6 +13,19 @@ import os
 os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
 
 import gradio as gr
+import gradio_client.utils as _gc_utils
+
+# Patch gradio_client schema parser for Pydantic v2 boolean `additionalProperties`
+_orig_get_type = _gc_utils.get_type
+
+
+def _safe_get_type(schema):
+    if isinstance(schema, bool):
+        return "Any" if schema else "None"
+    return _orig_get_type(schema)
+
+
+_gc_utils.get_type = _safe_get_type
 
 from api.main import app as fastapi_app
 from ui.app import build_interface
