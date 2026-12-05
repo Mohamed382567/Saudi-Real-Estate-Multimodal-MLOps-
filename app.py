@@ -1,0 +1,8 @@
+"""Root entrypoint for Hugging Face Spaces (serves FastAPI + Gradio Studio on port 7860)."""
+
+import os
+import uvicorn
+
+if __name__ == "__main__":
+    port = int(os.getenv("PORT", "7860"))
+    uvicorn.run("api.serve_all:app", host="0.0.0.0", port=port)
