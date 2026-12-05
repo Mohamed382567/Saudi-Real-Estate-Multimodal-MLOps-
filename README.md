@@ -1,3 +1,14 @@
+---
+title: Saudi Real Estate Multimodal MLOps
+emoji: 🏢
+colorFrom: emerald
+colorTo: slate
+sdk: gradio
+sdk_version: 5.9.1
+app_file: app.py
+pinned: false
+---
+
 # Saudi Real Estate Multimodal Valuation & MLOps Platform
 
 End-to-end production **Multimodal AI & MLOps** platform for estimating fair market valuations (SAR) of Saudi residential **apartments (`شقة`) and floors (`دور`)** by fusing tabular/geospatial property features with real interior & exterior architectural photos.
