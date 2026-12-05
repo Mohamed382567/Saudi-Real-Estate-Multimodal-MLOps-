@@ -19,10 +19,10 @@ import gradio_client.utils as _gc_utils
 
 def _sanitize_schema(obj):
     if isinstance(obj, bool):
-        return {"type": "any"}
+        return {}
     if isinstance(obj, dict):
         return {
-            k: ({"type": "any"} if k == "additionalProperties" and isinstance(v, bool) else _sanitize_schema(v))
+            k: ({} if k == "additionalProperties" and isinstance(v, bool) else _sanitize_schema(v))
             for k, v in obj.items()
         }
     if isinstance(obj, list):
