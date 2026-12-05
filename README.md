@@ -1,8 +1,8 @@
 ---
 title: Saudi Real Estate Multimodal MLOps
 emoji: 🏢
-colorFrom: emerald
-colorTo: slate
+colorFrom: green
+colorTo: gray
 sdk: gradio
 sdk_version: 5.12.0
 app_file: app.py
