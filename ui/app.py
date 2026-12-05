@@ -623,7 +623,15 @@ def build_interface() -> gr.Blocks:
                         uploaded_images = gr.File(
                             label="Upload Property Photos (up to 12) | ارفع صور العقار (حتى 12 صورة)",
                             file_count="multiple",
-                            file_types=["image"],
+                            file_types=[
+                                ".jpg",
+                                ".jpeg",
+                                ".png",
+                                ".webp",
+                                ".bmp",
+                                ".heic",
+                                ".avif",
+                            ],
                         )
                         predict_btn = gr.Button(
                             "Estimate Fair Market Value | احسب القيمة التقديرية",
