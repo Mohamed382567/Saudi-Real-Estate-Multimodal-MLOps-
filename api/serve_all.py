@@ -19,10 +19,10 @@ import gradio_client.utils as _gc_utils
 
 def _sanitize_schema(obj):
     if isinstance(obj, bool):
-        return {}
+        return {"type": "string"}
     if isinstance(obj, dict):
         return {
-            k: ({} if k == "additionalProperties" and isinstance(v, bool) else _sanitize_schema(v))
+            k: ({"type": "string"} if k == "additionalProperties" and isinstance(v, bool) else _sanitize_schema(v))
             for k, v in obj.items()
         }
     if isinstance(obj, list):
@@ -34,7 +34,10 @@ _orig_json_schema_to_python_type = _gc_utils.json_schema_to_python_type
 
 
 def _safe_json_schema_to_python_type(schema):
-    return _orig_json_schema_to_python_type(_sanitize_schema(schema))
+    try:
+        return _orig_json_schema_to_python_type(_sanitize_schema(schema))
+    except Exception:
+        return "Any"
 
 
 _gc_utils.json_schema_to_python_type = _safe_json_schema_to_python_type
