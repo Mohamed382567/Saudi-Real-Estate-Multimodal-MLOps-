@@ -13,27 +13,32 @@ import os
 os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
 
 import gradio as gr
+import gradio.blocks as _gr_blocks
 import gradio_client.utils as _gc_utils
 
-# Patch gradio_client schema parser for Pydantic v2 boolean schemas (`additionalProperties: True/False`)
-_orig_get_type = _gc_utils.get_type
-_orig_json_schema_to_python_type = _gc_utils._json_schema_to_python_type
+
+def _sanitize_schema(obj):
+    if isinstance(obj, bool):
+        return {"type": "any"}
+    if isinstance(obj, dict):
+        return {
+            k: ({"type": "any"} if k == "additionalProperties" and isinstance(v, bool) else _sanitize_schema(v))
+            for k, v in obj.items()
+        }
+    if isinstance(obj, list):
+        return [_sanitize_schema(item) for item in obj]
+    return obj
 
 
-def _safe_get_type(schema):
-    if isinstance(schema, bool):
-        return "Any"
-    return _orig_get_type(schema)
+_orig_json_schema_to_python_type = _gc_utils.json_schema_to_python_type
 
 
-def _safe_json_schema_to_python_type(schema, defs=None):
-    if isinstance(schema, bool):
-        return "Any"
-    return _orig_json_schema_to_python_type(schema, defs)
+def _safe_json_schema_to_python_type(schema):
+    return _orig_json_schema_to_python_type(_sanitize_schema(schema))
 
 
-_gc_utils.get_type = _safe_get_type
-_gc_utils._json_schema_to_python_type = _safe_json_schema_to_python_type
+_gc_utils.json_schema_to_python_type = _safe_json_schema_to_python_type
+_gr_blocks.client_utils.json_schema_to_python_type = _safe_json_schema_to_python_type
 
 from api.main import app as fastapi_app
 from ui.app import build_interface
