@@ -2,24 +2,27 @@
 3-Stage Multimodal Vision Auditing & Feature Extraction Pipeline (Batched & Accelerated).
 
 100% parity with Section 5 & Cell 52 of `DLEstateProject.ipynb`:
-  - Stage A: Resize upon load (max 512px) + Dual-Layer Deduplication
+- Stage A: Resize upon load (max 512px) + Dual-Layer Deduplication
              (exact byte-level MD5 on original bytes + 64-bit perceptual dHash)
-  - Stage B: Vectorized Single-Batch Binary Zero-Shot CLIP Auditing
-             (`openai/clip-vit-base-patch32`, prob_valid > 0.52, single `torch.no_grad()` pass)
-  - Stage C: Vectorized Direct Keras EfficientNetB0 forward pass (`cnn(batch_tensor, training=False)`)
+- Stage B: Vectorized Single-Batch Binary Zero-Shot CLIP Auditing
+             (`openai/clip-vit-base-patch32`, prob_valid > 0.52, via HF Inference API or local singleton)
+- Stage C: Vectorized Direct Keras EfficientNetB0 forward pass (`cnn(batch_tensor, training=False)`)
              capped at 8 valid images, mean-pooled into a (1280,) float32 vector (with zero-vector fallback).
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import Any, Sequence, Union
 
 import numpy as np
+import requests
 from PIL import Image
 
 from src.config_loader import load_config
@@ -223,7 +226,7 @@ class VisionExtractor:
     Production 3-Stage Image Auditor & EfficientNetB0 Embedding Extractor.
 
     Stage A: Load resize (max 512px) + Exact MD5 + 64-bit Perceptual dHash deduplication
-    Stage B: Single-batch Binary Zero-Shot CLIP real-photo auditing (prob > 0.52)
+    Stage B: Single-batch Binary Zero-Shot CLIP real-photo auditing (HF API or local singleton)
     Stage C: Single-batch direct EfficientNetB0 forward pass (max 8 valid images) -> (1280,) float32
     """
 
@@ -266,6 +269,77 @@ class VisionExtractor:
                 vision_cfg.get("enable_clip_audit", audit_cfg.get("enable_clip_audit", True))
             )
 
+    def _score_batch_via_hf_api(
+        self,
+        images: Sequence[Image.Image],
+        threshold: float,
+    ) -> list[tuple[bool, float, str]] | None:
+        """
+        Score images via Hugging Face Serverless Inference API (Zero-Shot Image Classification)
+        using the exact same `openai/clip-vit-base-patch32` model, prompts, and threshold without
+        loading the 605 MB model into container RAM.
+        """
+        hf_token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACEHUB_API_TOKEN")
+        if not hf_token:
+            return None
+
+        api_url = f"https://router.huggingface.co/hf-inference/models/{self.clip_model_name}"
+        headers = {
+            "Authorization": f"Bearer {hf_token}",
+            "Content-Type": "application/json",
+        }
+        candidate_labels = POSITIVE_PROMPTS + NEGATIVE_PROMPTS
+        pos_set = set(POSITIVE_PROMPTS)
+
+        results: list[tuple[bool, float, str]] = []
+        try:
+            for img in images:
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=85)
+                img_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+
+                resp = requests.post(
+                    api_url,
+                    headers=headers,
+                    json={
+                        "inputs": img_b64,
+                        "parameters": {"candidate_labels": candidate_labels},
+                    },
+                    timeout=15,
+                )
+                if resp.status_code != 200:
+                    print(
+                        f"[VisionExtractor] HF API returned {resp.status_code}; skipping heavy local CLIP.",
+                        flush=True,
+                    )
+                    return None
+
+                preds = resp.json()
+                pos_score = sum(
+                    float(item["score"])
+                    for item in preds
+                    if item.get("label") in pos_set
+                )
+                neg_score = sum(
+                    float(item["score"])
+                    for item in preds
+                    if item.get("label") not in pos_set
+                )
+                total = pos_score + neg_score
+                prob_valid = (pos_score / total) if total > 0 else 1.0
+                is_valid = prob_valid >= threshold
+                status = (
+                    "accepted_real_photo"
+                    if is_valid
+                    else "rejected_noise_or_synthetic"
+                )
+                results.append((is_valid, prob_valid, status))
+
+            return results
+        except Exception as exc:
+            print(f"[VisionExtractor] HF API error ({exc}); skipping heavy local CLIP.", flush=True)
+            return None
+
     def score_images_batch_with_clip(
         self,
         images: Sequence[Image.Image],
@@ -273,24 +347,40 @@ class VisionExtractor:
     ) -> list[tuple[bool, float, str]]:
         """
         Vectorized single-batch binary CLIP forward pass across all unique images.
-        Returns a list of `(is_valid, prob_valid, status_str)` aligned with `images`.
+        1) Uses Hugging Face Inference API when `HF_TOKEN` is set (0 MB local RAM).
+        2) Runs local CLIP only when explicitly allowed (`LOCAL_CLIP_ENABLED=true`).
+        3) Otherwise safely skips local CLIP so low-RAM containers (512 MB) never stall.
         """
         if not images:
             return []
         if not self.enable_clip_audit:
             return [(True, 1.0, "clip_disabled") for _ in images]
 
-        bundle, _err = _get_clip_singleton(self.clip_model_name)
-        if bundle is None:
-            return [(True, 1.0, "clip_fallback_offline") for _ in images]
-
-        import torch
-
         threshold = (
             float(clip_threshold)
             if clip_threshold is not None
             else self.inference_clip_threshold
         )
+
+        # 1. Try lightweight Hugging Face Inference API first (0 MB local RAM)
+        api_results = self._score_batch_via_hf_api(images, threshold=threshold)
+        if api_results is not None:
+            return api_results
+
+        # 2. Only load heavy 605 MB local CLIP if explicitly enabled (e.g. ingestion pipeline / Colab)
+        allow_local_clip = os.getenv("LOCAL_CLIP_ENABLED", "false").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if not allow_local_clip:
+            return [(True, 1.0, "clip_skipped_low_mem") for _ in images]
+
+        bundle, _err = _get_clip_singleton(self.clip_model_name)
+        if bundle is None:
+            return [(True, 1.0, "clip_fallback_offline") for _ in images]
+
+        import torch
 
         clip_model = bundle["model"]
         clip_processor = bundle["processor"]
@@ -426,8 +516,8 @@ class VisionExtractor:
                 batch_pil, clip_threshold=effective_threshold
             )
             for (img, label), (is_valid, prob_valid, status) in zip(unique_images, clip_scores):
-                if status == "clip_fallback_offline":
-                    clip_status_summary = "fallback_offline"
+                if status in {"clip_fallback_offline", "clip_skipped_low_mem"}:
+                    clip_status_summary = status
                 per_image_results.append(
                     {
                         "image": label,
