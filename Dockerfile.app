@@ -26,8 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements.txt
 
-# Pre-bake CLIP & EfficientNetB0 weights into the Docker image so inference never downloads at runtime
-RUN python -c "from transformers import CLIPModel, CLIPProcessor; CLIPModel.from_pretrained('openai/clip-vit-base-patch32'); CLIPProcessor.from_pretrained('openai/clip-vit-base-patch32'); from tensorflow.keras.applications import EfficientNetB0; EfficientNetB0(weights='imagenet', include_top=False, pooling='avg')"
+# Pre-bake lightweight EfficientNetB0 weights (~20 MB) only; CLIP runs via HF Inference API in production
+RUN python -c "from tensorflow.keras.applications import EfficientNetB0; EfficientNetB0(weights='imagenet', include_top=False, pooling='avg')"
 
 COPY configs/ ./configs/
 COPY src/ ./src/
