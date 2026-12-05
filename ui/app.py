@@ -566,6 +566,7 @@ def build_interface() -> gr.Blocks:
 
     with gr.Blocks(
         title="Saudi Real Estate Multimodal Valuation Studio | استوديو تقييم العقار السعودي",
+        theme=gr.themes.Soft(primary_hue="emerald", neutral_hue="slate"),
     ) as demo:
         # Shared session state linking Tab 1's most recent valuation into Tab 3 Copilot
         latest_valuation_state = gr.State(value=None)
