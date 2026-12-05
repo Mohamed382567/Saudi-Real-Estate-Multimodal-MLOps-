@@ -4,6 +4,9 @@ on:
   push:
     branches: [ main ]
     paths:
+      - "app.py"
+      - "packages.txt"
+      - "README.md"
       - "api/**"
       - "ui/**"
       - "src/**"
@@ -22,7 +25,7 @@ on:
         type: boolean
         default: false
       deploy_only:
-        description: "Skip scraping/retraining and only build & deploy Docker images to Render"
+        description: "Skip scraping/retraining and only deploy Dashboard (Render) & Studio (HF Space)"
         required: false
         type: boolean
         default: false
@@ -87,20 +90,21 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Deploy Studio + API to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_WRITE_TOKEN }}
+        run: |
+          git remote add space https://mohamedelbaz-2010:${HF_TOKEN}@huggingface.co/spaces/mohamedelbaz-2010/Saudi-Real-Estate-Multimodal-MLOps
+          git push --force space main
 
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Build and push Studio + API image (Dockerfile.app)
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: ./Dockerfile.app
-          push: true
-          tags: ${{ secrets.DOCKER_USERNAME }}/saudi-real-estate-app:latest
 
       - name: Build and push Monitoring Dashboard image (Dockerfile.dashboard)
         uses: docker/build-push-action@v5
@@ -110,8 +114,5 @@ jobs:
           push: true
           tags: ${{ secrets.DOCKER_USERNAME }}/saudi-real-estate-monitoring:latest
 
-      - name: Trigger Render deployment for Studio + API
-        run: curl -f "${{ secrets.RENDER_API_DEPLOY_HOOK }}" 
-
       - name: Trigger Render deployment for Monitoring Dashboard
-        run: curl -f "${{ secrets.RENDER_DASHBOARD_DEPLOY_HOOK }}" 
+        run: curl -f "${{ secrets.RENDER_DASHBOARD_DEPLOY_HOOK }}"
