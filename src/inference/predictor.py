@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import zipfile
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -118,10 +119,33 @@ class HybridPredictor:
     def _load_bundle(self) -> None:
         from tensorflow import keras
 
-        class _CompatDense(keras.layers.Dense):
-            def __init__(self, *args: Any, **kwargs: Any) -> None:
-                kwargs.pop("quantization_config", None)
-                super().__init__(*args, **kwargs)
+        def _strip_quant_cfg(obj: Any) -> Any:
+            if isinstance(obj, dict):
+                obj.pop("quantization_config", None)
+                for v in obj.values():
+                    _strip_quant_cfg(v)
+            elif isinstance(obj, list):
+                for item in obj:
+                    _strip_quant_cfg(item)
+            return obj
+
+        def _load_keras_compat(model_path: Path):
+            try:
+                return keras.models.load_model(model_path, compile=False)
+            except TypeError as exc:
+                if "quantization_config" not in str(exc):
+                    raise
+                patched_path = model_path.with_name(f"{model_path.stem}_patched.keras")
+                with zipfile.ZipFile(model_path, "r") as zin:
+                    cfg_data = json.loads(zin.read("config.json").decode("utf-8"))
+                    _strip_quant_cfg(cfg_data)
+                    with zipfile.ZipFile(patched_path, "w", zipfile.ZIP_DEFLATED) as zout:
+                        for item in zin.infolist():
+                            if item.filename == "config.json":
+                                zout.writestr(item, json.dumps(cfg_data).encode("utf-8"))
+                            else:
+                                zout.writestr(item, zin.read(item.filename))
+                return keras.models.load_model(patched_path, compile=False)
 
         meta_path = self.bundle_dir / "metadata.json"
         if meta_path.exists():
@@ -150,11 +174,7 @@ class HybridPredictor:
                     "scaler": joblib.load(scaler_path),
                     "encoder": joblib.load(encoder_path),
                     "lgb": joblib.load(lgb_path),
-                    "mm_nn": keras.models.load_model(
-                        nn_path,
-                        compile=False,
-                        custom_objects={"Dense": _CompatDense},
-                    ),
+                    "mm_nn": _load_keras_compat(nn_path),
                 }
             )
 
