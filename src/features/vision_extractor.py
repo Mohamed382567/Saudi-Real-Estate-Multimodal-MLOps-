@@ -94,6 +94,22 @@ def _get_clip_singleton(model_name: str) -> tuple[dict[str, Any] | None, str | N
     if _CLIP_LOAD_ERROR is not None:
         return None, _CLIP_LOAD_ERROR
 
+    try:
+            import torch
+            from transformers import CLIPModel, CLIPProcessor
+
+            torch.set_num_threads(1)
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+            print(f"[VisionExtractor] Loading CLIP '{model_name}' on {device.upper()}...", flush=True)
+            try:
+                # Prefer local cache first to avoid unnecessary Hub HEAD retries offline
+                clip_model = CLIPModel.from_pretrained(model_name, local_files_only=True).to(device)
+                clip_processor = CLIPProcessor.from_pretrained(model_name, local_files_only=True)
+            except Exception:
+                clip_model = CLIPModel.from_pretrained(model_name).to(device)
+                clip_processor = CLIPProcessor.from_pretrained(model_name)
+            clip_model.eval()
+
     with _CLIP_LOCK:
         if _CLIP_BUNDLE is not None:
             return _CLIP_BUNDLE, None
