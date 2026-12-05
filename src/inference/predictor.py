@@ -277,4 +277,10 @@ class HybridPredictor:
             "nn_price_sar": nn_price_sar,
             "confidence_low_sar": confidence_low_sar,
             "confidence_high_sar": confidence_high_sar,
-            "confidence_margin_pct": round(self.confidence_margin_pct * 100.0,
+            "confidence_margin_pct": round(self.confidence_margin_pct * 100.0, 2),
+            "price_per_sqm": price_per_sqm,
+            "model_version": self.model_version,
+            "n_folds": len(self.folds),
+            "sanitized_features": df.iloc[0].to_dict(),
+            "image_audit_summary": image_audit_summary,
+        }
