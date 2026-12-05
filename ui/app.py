@@ -737,6 +737,7 @@ def build_interface() -> gr.Blocks:
 
                 chatbot = gr.Chatbot(
                     label="AI Market Copilot | مستشار السوق العقاري الذكي",
+                    type="messages",
                     height=460,
                     placeholder=(
                         "**اسألني بالعربية أو الإنجليزية عن أسعار الشقق والأدوار في المدن المدعومة، أو ناقش تقييمك الأخير، أو اسأل عن كيفية عمل نماذج الذكاء الاصطناعي.**\n\n"
