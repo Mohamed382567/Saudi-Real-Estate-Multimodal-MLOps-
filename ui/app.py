@@ -74,18 +74,16 @@ def _ensure_sample_template_csv() -> str:
 
 def _get_local_services() -> dict[str, Any]:
     if "predictor" not in _LOCAL_CACHE:
-        cfg = load_config()
-        extractor = VisionExtractor(cfg=cfg)
-        predictor = HybridPredictor(cfg=cfg, vision_extractor=extractor)
-        advisor = GeminiAdvisor()
-        copilot = RealEstateCopilot(cfg=cfg)
+        from api.main import _ensure_initialized
+
+        shared = _ensure_initialized()
         _LOCAL_CACHE.update(
             {
-                "cfg": cfg,
-                "extractor": extractor,
-                "predictor": predictor,
-                "advisor": advisor,
-                "copilot": copilot,
+                "cfg": shared["cfg"],
+                "extractor": shared["vision_extractor"],
+                "predictor": shared["predictor"],
+                "advisor": shared["advisor"],
+                "copilot": RealEstateCopilot(cfg=shared["cfg"]),
             }
         )
     return _LOCAL_CACHE
