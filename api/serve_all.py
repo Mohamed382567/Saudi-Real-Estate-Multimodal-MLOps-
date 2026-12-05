@@ -23,5 +23,4 @@ app = gr.mount_gradio_app(
     fastapi_app,
     gradio_demo,
     path="/",
-    theme=gr.themes.Soft(primary_hue="emerald", neutral_hue="slate"),
 )
