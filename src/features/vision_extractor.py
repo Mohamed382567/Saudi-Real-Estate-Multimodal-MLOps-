@@ -4,15 +4,16 @@
 100% parity with Section 5 & Cell 52 of `DLEstateProject.ipynb`:
 - Stage A: Resize upon load (max 512px) + Dual-Layer Deduplication
              (exact byte-level MD5 on original bytes + 64-bit perceptual dHash)
-- Stage B: Vectorized Single-Batch Binary Zero-Shot CLIP Auditing
-             (`openai/clip-vit-base-patch32`, prob_valid > 0.52, via HF Inference API or local singleton)
-- Stage C: Vectorized Direct Keras EfficientNetB0 forward pass (`cnn(batch_tensor, training=False)`)
+- Stage B: Binary Zero-Shot CLIP Auditing (`openai/clip-vit-base-patch32`,
+             via HF Inference API in production serving or local singleton in training)
+- Stage C: Memory-safe Keras EfficientNetB0 forward pass (`cnn(single_tensor, training=False)`)
              capped at 8 valid images, mean-pooled into a (1280,) float32 vector (with zero-vector fallback).
 """
 
 from __future__ import annotations
 
 import base64
+import gc
 import hashlib
 import io
 import logging
@@ -226,8 +227,8 @@ class VisionExtractor:
     Production 3-Stage Image Auditor & EfficientNetB0 Embedding Extractor.
 
     Stage A: Load resize (max 512px) + Exact MD5 + 64-bit Perceptual dHash deduplication
-    Stage B: Single-batch Binary Zero-Shot CLIP real-photo auditing (HF API or local singleton)
-    Stage C: Single-batch direct EfficientNetB0 forward pass (max 8 valid images) -> (1280,) float32
+    Stage B: Binary Zero-Shot CLIP real-photo auditing (HF API in serving / local singleton in training)
+    Stage C: Memory-safe EfficientNetB0 forward pass (max 8 valid images, micro-batch 1) -> (1280,) float32
     """
 
     def __init__(
@@ -347,8 +348,8 @@ class VisionExtractor:
     ) -> list[tuple[bool, float, str]]:
         """
         Vectorized single-batch binary CLIP forward pass across all unique images.
-        1) Uses Hugging Face Inference API when `HF_TOKEN` is set (0 MB local RAM).
-        2) Runs local CLIP only when explicitly allowed (`LOCAL_CLIP_ENABLED=true`).
+        1) Uses local CLIP directly when `LOCAL_CLIP_ENABLED=true` (ingestion / Colab).
+        2) On production serving (Render), uses Hugging Face Inference API when `HF_TOKEN` is set.
         3) Otherwise safely skips local CLIP so low-RAM containers (512 MB) never stall.
         """
         if not images:
@@ -362,18 +363,16 @@ class VisionExtractor:
             else self.inference_clip_threshold
         )
 
-        # 1. Try lightweight Hugging Face Inference API first (0 MB local RAM)
-        api_results = self._score_batch_via_hf_api(images, threshold=threshold)
-        if api_results is not None:
-            return api_results
-
-        # 2. Only load heavy 605 MB local CLIP if explicitly enabled (e.g. ingestion pipeline / Colab)
         allow_local_clip = os.getenv("LOCAL_CLIP_ENABLED", "false").strip().lower() in {
             "1",
             "true",
             "yes",
         }
+
         if not allow_local_clip:
+            api_results = self._score_batch_via_hf_api(images, threshold=threshold)
+            if api_results is not None:
+                return api_results
             return [(True, 1.0, "clip_skipped_low_mem") for _ in images]
 
         bundle, _err = _get_clip_singleton(self.clip_model_name)
@@ -506,7 +505,7 @@ class VisionExtractor:
             seen_dhash.add(file_dhash)
             unique_images.append((img, label))
 
-        # Stage B: Vectorized Single-Batch Binary Zero-Shot CLIP Auditing
+        # Stage B: Binary Zero-Shot CLIP Auditing (HF API in serving / local singleton in training)
         valid_images: list[Image.Image] = []
         clip_status_summary = "disabled" if not self.enable_clip_audit else "active"
 
@@ -530,7 +529,7 @@ class VisionExtractor:
                 else:
                     clip_rejected += 1
 
-        # Stage C: Vectorized Direct EfficientNetB0 Forward Pass (cap at 8 valid images, mean pool)
+        # Stage C: Memory-safe EfficientNetB0 Forward Pass (cap at 8 valid images, micro-batch 1)
         selected_images = valid_images[: self.max_images]
         if not selected_images:
             embedding = np.zeros(self.embedding_dim, dtype=np.float32)
@@ -538,19 +537,21 @@ class VisionExtractor:
             import tensorflow as tf
             from tensorflow.keras.applications.efficientnet import preprocess_input
 
-            batch_arrays = [
-                np.asarray(
+            cnn = _get_efficientnet_singleton()
+            acc_embedding = np.zeros(self.embedding_dim, dtype=np.float64)
+
+            for img in selected_images:
+                arr = np.asarray(
                     img.resize(self.input_size, Image.Resampling.BILINEAR),
                     dtype=np.float32,
                 )
-                for img in selected_images
-            ]
-            batch_imgs = preprocess_input(np.stack(batch_arrays, axis=0))
-            batch_tensor = tf.convert_to_tensor(batch_imgs, dtype=tf.float32)
+                single_batch = preprocess_input(np.expand_dims(arr, axis=0))
+                vec = cnn(tf.convert_to_tensor(single_batch, dtype=tf.float32), training=False).numpy()[0]
+                acc_embedding += vec.astype(np.float64)
+                del arr, single_batch, vec
 
-            cnn = _get_efficientnet_singleton()
-            img_embeddings = cnn(batch_tensor, training=False).numpy()
-            embedding = np.mean(img_embeddings, axis=0).astype(np.float32)
+            embedding = (acc_embedding / len(selected_images)).astype(np.float32)
+            gc.collect()
 
         assert embedding.shape == (self.embedding_dim,), (
             f"Expected embedding shape ({self.embedding_dim},), got {embedding.shape}"
