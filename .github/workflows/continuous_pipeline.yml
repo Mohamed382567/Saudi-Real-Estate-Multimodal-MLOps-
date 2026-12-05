@@ -27,6 +27,10 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ingest-and-retrain:
     if: ${{ github.event_name != 'push' && inputs.deploy_only != true }}
