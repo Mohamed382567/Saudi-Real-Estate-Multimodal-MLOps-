@@ -38,6 +38,7 @@ jobs:
     timeout-minutes: 90
     env:
       TF_CPP_MIN_LOG_LEVEL: "2"
+      LOCAL_CLIP_ENABLED: "true"
       GRADIO_ANALYTICS_ENABLED: "False"
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       DAGSHUB_USERNAME: ${{ secrets.DAGSHUB_USERNAME }}
