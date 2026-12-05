@@ -2,11 +2,11 @@
 5-Fold Hybrid Multimodal Real Estate Valuation Predictor.
 
 Loads all 5 folds of the production `hybrid_model_bundle`:
-  - `scaler_fold_{1..5}.joblib` (RobustScaler)
-  - `encoder_fold_{1..5}.joblib` (OneHotEncoder)
-  - `lgb_fold_{1..5}.joblib` (LightGBM Regressor)
-  - `mm_nn_fold_{1..5}.keras` (Dual-Stream Multimodal NN)
-  - `metadata.json`
+- `scaler_fold_{1..5}.joblib` (RobustScaler)
+- `encoder_fold_{1..5}.joblib` (OneHotEncoder)
+- `lgb_fold_{1..5}.joblib` (LightGBM Regressor)
+- `mm_nn_fold_{1..5}.keras` (Dual-Stream Multimodal NN)
+- `metadata.json`
 
 Supports local loading from `reference_artifacts/hybrid_model_bundle` with automatic
 fallback download from the DagsHub MLflow Model Registry if the local bundle is absent.
@@ -118,6 +118,11 @@ class HybridPredictor:
     def _load_bundle(self) -> None:
         from tensorflow import keras
 
+        class _CompatDense(keras.layers.Dense):
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                kwargs.pop("quantization_config", None)
+                super().__init__(*args, **kwargs)
+
         meta_path = self.bundle_dir / "metadata.json"
         if meta_path.exists():
             with meta_path.open("r", encoding="utf-8") as fh:
@@ -145,7 +150,11 @@ class HybridPredictor:
                     "scaler": joblib.load(scaler_path),
                     "encoder": joblib.load(encoder_path),
                     "lgb": joblib.load(lgb_path),
-                    "mm_nn": keras.models.load_model(nn_path, compile=False),
+                    "mm_nn": keras.models.load_model(
+                        nn_path,
+                        compile=False,
+                        custom_objects={"Dense": _CompatDense},
+                    ),
                 }
             )
 
@@ -268,10 +277,4 @@ class HybridPredictor:
             "nn_price_sar": nn_price_sar,
             "confidence_low_sar": confidence_low_sar,
             "confidence_high_sar": confidence_high_sar,
-            "confidence_margin_pct": round(self.confidence_margin_pct * 100.0, 2),
-            "price_per_sqm": price_per_sqm,
-            "model_version": self.model_version,
-            "n_folds": len(self.folds),
-            "sanitized_features": df.iloc[0].to_dict(),
-            "image_audit_summary": image_audit_summary,
-        }
+            "confidence_margin_pct": round(self.confidence_margin_pct * 100.0,
