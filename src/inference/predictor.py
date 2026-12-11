@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 import zipfile
 from pathlib import Path
 from typing import Any, Sequence
@@ -68,6 +69,12 @@ class HybridPredictor:
         if candidate.exists() and (candidate / "metadata.json").exists():
             return candidate
 
+        # Check previously downloaded cache before hitting remote MLflow
+        artifact_path = self.cfg["mlflow"]["artifact_path"]
+        cached_bundle = REPO_ROOT / ".model_cache" / artifact_path
+        if cached_bundle.exists() and (cached_bundle / "metadata.json").exists():
+            return cached_bundle
+
         # Fallback: download registered bundle from DagsHub MLflow Model Registry
         logger.info(
             "Local bundle not found at %s; downloading from DagsHub MLflow Model Registry...",
@@ -76,45 +83,62 @@ class HybridPredictor:
         return self._download_bundle_from_mlflow()
 
     def _download_bundle_from_mlflow(self) -> Path:
-        import dagshub
-        import dagshub.auth
         import mlflow
         from mlflow.tracking import MlflowClient
 
         load_env()
-        owner = os.getenv("DAGSHUB_USER_OWNER")
-        repo_name = os.getenv("DAGSHUB_REPO_NAME")
-        token = os.getenv("DAGSHUB_USER_TOKEN")
+        owner = os.getenv("DAGSHUB_USER_OWNER") or os.getenv("DAGSHUB_USERNAME")
+        repo_name = os.getenv("DAGSHUB_REPO_NAME") or self.cfg.get("Project", {}).get("name")
+        token = os.getenv("DAGSHUB_USER_TOKEN") or os.getenv("DAGSHUB_TOKEN")
         if not all([owner, repo_name, token]):
             raise FileNotFoundError(
                 "Hybrid model bundle not found locally and DagsHub credentials are missing."
             )
 
+        tracking_uri = os.getenv(
+            "MLFLOW_TRACKING_URI",
+            f"https://dagshub.com/{owner}/{repo_name}.mlflow",
+        )
+        os.environ["MLFLOW_TRACKING_URI"] = tracking_uri
         os.environ["MLFLOW_TRACKING_USERNAME"] = owner
         os.environ["MLFLOW_TRACKING_PASSWORD"] = token
-        dagshub.auth.add_app_token(token)
-        dagshub.init(repo_owner=owner, repo_name=repo_name, mlflow=True)
+        os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "60")
+        mlflow.set_tracking_uri(tracking_uri)
 
         model_name = self.cfg["mlflow"]["registered_model_name"]
         artifact_path = self.cfg["mlflow"]["artifact_path"]
         cache_dir = REPO_ROOT / ".model_cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
 
-        client = MlflowClient()
-        versions = client.search_model_versions(f"name='{model_name}'")
-        if not versions:
-            raise FileNotFoundError(
-                f"No registered versions found for MLflow model '{model_name}'."
-            )
-        latest = sorted(versions, key=lambda v: int(v.version))[-1]
-        self.model_version = latest.tags.get("release_version", str(latest.version))
+        last_err: Exception | None = None
+        for attempt in range(1, 5):
+            try:
+                client = MlflowClient(tracking_uri=tracking_uri)
+                versions = client.search_model_versions(f"name='{model_name}'")
+                if not versions:
+                    raise FileNotFoundError(
+                        f"No registered versions found for MLflow model '{model_name}'."
+                    )
+                latest = sorted(versions, key=lambda v: int(v.version))[-1]
+                self.model_version = latest.tags.get("release_version", str(latest.version))
 
-        downloaded = mlflow.artifacts.download_artifacts(
-            run_id=latest.run_id,
-            artifact_path=artifact_path,
-            dst_path=str(cache_dir),
-        )
-        return Path(downloaded)
+                downloaded = mlflow.artifacts.download_artifacts(
+                    run_id=latest.run_id,
+                    artifact_path=artifact_path,
+                    dst_path=str(cache_dir),
+                )
+                return Path(downloaded)
+            except Exception as exc:
+                last_err = exc
+                logger.warning(
+                    "MLflow bundle download attempt %d/4 failed: %s", attempt, exc
+                )
+                if attempt < 4:
+                    time.sleep(5 * attempt)
+
+        raise RuntimeError(
+            f"Failed to download MLflow bundle '{model_name}' after 4 attempts: {last_err}"
+        ) from last_err
 
     def _load_bundle(self) -> None:
         from tensorflow import keras
