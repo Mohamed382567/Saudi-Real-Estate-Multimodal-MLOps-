@@ -16,8 +16,7 @@ An end-to-end production **Multimodal AI & MLOps** platform engineered to estima
 ### Live Production Ecosystem
 - **Interactive 3-Tab Gradio Studio (Hugging Face Spaces):** [Saudi Real Estate Multimodal MLOps](https://huggingface.co/spaces/mohamedelbaz-2010/Saudi-Real-Estate-Multimodal-MLOps)
 - **Interactive REST API & Swagger Docs:** [FastAPI `/docs`](https://mohamedelbaz-2010-saudi-real-estate-multimodal-mlops.hf.space/docs)
-- **Model Registry & Experiment Tracking (DagsHub MLflow):** [Mohamed382567/Saudi-Real-Estate-Multimodal-MLOps](https://dagshub.com/Mohamed382567/Saudi-Real-Estate-Multimodal-MLOps)
-- **Source Code & CI/CD Workflows (GitHub):** [Mohamed382567/Saudi-Real-Estate-Multimodal-MLOps](https://github.com/Mohamed382567/Saudi-Real-Estate-Multimodal-MLOps)
+- **MLOps Monitoring & Drift Dashboard (Streamlit):** [Saudi Real Estate Monitoring](https://saudi-real-estate-monitoring.onrender.com/)
 
 ---
 
@@ -123,7 +122,7 @@ Both the interactive Gradio Studio and the FastAPI REST service run inside a uni
 
 ```text
 ├── app.py                           # Hugging Face Spaces ZeroGPU + Uvicorn reverse-proxy entrypoint
-├── DLRealEstateNotebook.ipynb      # End-to-end EDA, CLIP auditing, feature engineering & model experiments
+├── DLRealEstateNotebook.ipynb       # End-to-end EDA, CLIP auditing, feature engineering & model experiments
 ├── configs/config.yaml              # Centralized features, CLIP thresholds, guardrails & DB/MLflow config
 ├── src/
 │   ├── config_loader.py             # Environment loader & isolated saudi_real_estate_db connector
